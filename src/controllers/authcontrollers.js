@@ -1,312 +1,485 @@
-const categorias = [];                                      // [FLUXO] Armazenamento em memória (fonte de dados)
-const produtos = [];                                        // [FLUXO] Armazenamento em memória (fonte de dados)
+// [FLUXO] Dados iniciais (Seed) para demonstração imediata na bancada
+const categoriasIniciais = [
+  { id: 1, nome: "PADARIA", registradoEm: new Date().toISOString() },
+  { id: 2, nome: "ELETRONICOS", registradoEm: new Date().toISOString() },
+  { id: 3, nome: "BEBIDAS", registradoEm: new Date().toISOString() }
+];
 
-// [TRANSF] Regra para obter o menor Id possível no cadastro de um produto ou categoria
-function obterMenorIdDisponivel(lista) {
-  let id = 1;                                               // [TRANSF] Inicialização do contador de ID
-  while (lista.some(item => item.id === id)) {              // [TRANSF] Verificação de disponibilidade na lista
-    id++;                                                   // [TRANSF] Incremento para testar próximo ID
+const produtosIniciais = [
+  {
+    id: 1,
+    produto: "PAO DE FORMA",
+    categoriaId: 1,
+    categoriaNome: "PADARIA",
+    quantidade: 25,
+    estoqueMinimo: 10,
+    precoUnitario: 8.50,
+    registradoEm: new Date().toISOString()
+  },
+  {
+    id: 2,
+    produto: "CROISSANT",
+    categoriaId: 1,
+    categoriaNome: "PADARIA",
+    quantidade: 4,
+    estoqueMinimo: 10,
+    precoUnitario: 6.00,
+    registradoEm: new Date().toISOString()
+  },
+  {
+    id: 3,
+    produto: "NOTEBOOK PRO",
+    categoriaId: 2,
+    categoriaNome: "ELETRONICOS",
+    quantidade: 8,
+    estoqueMinimo: 3,
+    precoUnitario: 4200.00,
+    registradoEm: new Date().toISOString()
+  },
+  {
+    id: 4,
+    produto: "CAFE EXPRESSO",
+    categoriaId: 3,
+    categoriaNome: "BEBIDAS",
+    quantidade: 2,
+    estoqueMinimo: 15,
+    precoUnitario: 18.90,
+    registradoEm: new Date().toISOString()
   }
-  return id;                                                // [FLUXO] Retorno do ID calculado
+];
+
+let categorias = structuredClone(categoriasIniciais);                                   // [FLUXO] Armazenamento em memória
+let produtos = structuredClone(produtosIniciais);                                       // [FLUXO] Armazenamento em memória
+
+// [TRANSF] Regra para obter o menor ID disponível no cadastro
+function obterMenorIdDisponivel(lista) {
+  let id = 1;                                                                           // [TRANSF] Inicialização do contador
+  while (lista.some(item => item.id === id)) {                                          // [TRANSF] Verifica disponibilidade
+    id++;                                                                               // [TRANSF] Incrementa para testar próximo ID
+  }
+  return id;                                                                            // [FLUXO] Retorno do ID calculado
+}
+
+// [TRANSF] Enriquecimento dinâmico do status de saúde do estoque
+function formatarProdutoComStatus(item) {
+  const valorEmEstoque = Number((item.quantidade * item.precoUnitario).toFixed(2));
+  const statusEstoque = item.quantidade === 0
+    ? "ESGOTADO"
+    : item.quantidade <= item.estoqueMinimo
+      ? "ESTOQUE_BAIXO"
+      : "ESTOQUE_OK";
+
+  return {
+    ...item,
+    valorEmEstoque,
+    statusEstoque
+  };
 }
 
 const authcontroller = {
   // ==========================================
+  // SUPORTE À DEMONSTRAÇÃO & DASHBOARD
+  // ==========================================
+  resetarDemo: (req, res) => {                                                          // [TRANSF] Restaura estado inicial em memória
+    categorias = structuredClone(categoriasIniciais);
+    produtos = structuredClone(produtosIniciais);
+    res.status(200).json({
+      mensagem: "Base em memória restaurada com sucesso para o cenário inicial!",
+      totalCategorias: categorias.length,
+      totalProdutos: produtos.length
+    });
+  },
+
+  dashboard: (req, res, next) => {                                                      // [TRANSF] Consolida KPIs financeiros e alertas
+    try {
+      const produtosEnriquecidos = produtos.map(formatarProdutoComStatus);
+      const valorTotalImobilizado = produtosEnriquecidos.reduce((acc, p) => acc + p.valorEmEstoque, 0);
+      const itensCriticos = produtosEnriquecidos.filter(p => p.statusEstoque !== "ESTOQUE_OK");
+
+      res.status(200).json({
+        indicadores: {
+          totalCategorias: categorias.length,
+          totalProdutos: produtos.length,
+          valorTotalImobilizado: Number(valorTotalImobilizado.toFixed(2)),
+          qtdItensCriticos: itensCriticos.length
+        },
+        alertasReposicao: itensCriticos
+      });
+    } catch (erro) {                                                                   // [ERRO] Captura de exceção
+      next(erro);
+    }
+  },
+
+  // ==========================================
   // ENTIDADE 1: CATEGORIAS
   // ==========================================
   cadastrarCategoria: (req, res, next) => {
-    try {                                                   // [ERRO] Início da proteção contra falhas
-      const { nome } = req.body;                            // [FLUXO] Entrada de dados da requisição
-      const novaCategoria = {                               // [TRANSF] Construção e regra de negócio
-        id: obterMenorIdDisponivel(categorias),             // [TRANSF] Cálculo/regra para definição de ID
-        nome,                                               // [TRANSF] Mapeamento do campo
-        registradoEm: new Date()                            // [TRANSF] Enriquecimento de dado (timestamp)
+    try {
+      const { nome } = req.body;                                                        // [FLUXO] Entrada de dados
+      const duplicada = categorias.some(c => c.nome === nome);
+      if (duplicada) {                                                                  // [ERRO] Bloqueio de categoria duplicada
+        return res.status(409).json({
+          status: "CONFLITO",
+          mensagem: `A categoria '${nome}' já está cadastrada.`
+        });
+      }
+
+      const novaCategoria = {                                                           // [TRANSF] Construção do objeto
+        id: obterMenorIdDisponivel(categorias),
+        nome,
+        registradoEm: new Date().toISOString()
       };
-      categorias.push(novaCategoria);                       // [FLUXO] Escrita na fonte de dados (array)
-      res.status(201).json({                                // [FLUXO] Saída/retorno da API
+      categorias.push(novaCategoria);                                                   // [FLUXO] Escrita na memória
+      res.status(201).json({                                                            // [FLUXO] Retorno HTTP 201
         mensagem: "Categoria cadastrada com sucesso!",
         categoria: novaCategoria
       });
-    } catch (erro) {                                        // [ERRO] Captura de exceção
-      next(erro);                                           // [ERRO] Repasse da falha para tratamento
+    } catch (erro) {
+      next(erro);
     }
   },
 
   listarCategorias: (req, res, next) => {
-    try {                                                   // [ERRO] Início da proteção contra falhas
-      res.status(200).json({                                // [FLUXO] Leitura da fonte de dados e saída da API
-        total: categorias.length,                           // [TRANSF] Cálculo da quantidade de registros
+    try {
+      res.status(200).json({                                                            // [FLUXO] Leitura da fonte de dados
+        total: categorias.length,
         categorias
       });
-    } catch (erro) {                                        // [ERRO] Captura de exceção
-      next(erro);                                           // [ERRO] Repasse da falha para tratamento
+    } catch (erro) {
+      next(erro);
     }
   },
 
   buscarCategoriaPorId: (req, res, next) => {
-    try {                                                   // [ERRO] Início da proteção contra falhas
-      const id = parseInt(req.params.id);                   // [FLUXO] Entrada de parâmetro e conversão de tipo
-      const categoria = categorias.find(c => c.id === id);  // [FLUXO] Consulta/busca na fonte de dados
-      if (!categoria) {                                     // [ERRO] Validação de existência do recurso
-        return res.status(404).json({                       // [ERRO] Retorno de erro HTTP 404 (Não encontrado)
+    try {
+      const id = parseInt(req.params.id);                                               // [FLUXO] Entrada de parâmetro
+      const categoria = categorias.find(c => c.id === id);                              // [FLUXO] Busca na memória
+      if (!categoria) {                                                                 // [ERRO] Validação de existência
+        return res.status(404).json({
           status: "NAO_ENCONTRADO",
           mensagem: "Categoria não encontrada."
         });
       }
-      res.status(200).json(categoria);                      // [FLUXO] Saída/retorno da API
-    } catch (erro) {                                        // [ERRO] Captura de exceção
-      next(erro);                                           // [ERRO] Repasse da falha para tratamento
+      res.status(200).json(categoria);                                                  // [FLUXO] Saída HTTP 200
+    } catch (erro) {
+      next(erro);
     }
   },
 
   atualizarCategoria: (req, res, next) => {
-    try {                                                   // [ERRO] Início da proteção contra falhas
-      const id = parseInt(req.params.id);                   // [FLUXO] Entrada de parâmetro de rota
-      const { nome } = req.body;                            // [FLUXO] Entrada de dados do corpo da requisição
-      const item = categorias.find(c => c.id === id);       // [FLUXO] Busca do registro na fonte de dados
-      if (!item) {                                          // [ERRO] Validação de existência do recurso
-        return res.status(404).json({                       // [ERRO] Retorno de erro HTTP 404 (Não encontrado)
+    try {
+      const id = parseInt(req.params.id);
+      const { nome } = req.body;
+      const item = categorias.find(c => c.id === id);
+      if (!item) {                                                                      // [ERRO] Validação de existência
+        return res.status(404).json({
           status: "NAO_ENCONTRADO",
           mensagem: "Categoria não encontrada."
         });
       }
-      if (nome !== undefined) item.nome = nome;             // [TRANSF] Atualização parcial do campo na memória
-      res.status(200).json({                                // [FLUXO] Saída/retorno da API
+      if (nome !== undefined) {
+        item.nome = nome;                                                               // [TRANSF] Atualização parcial
+        item.atualizadoEm = new Date().toISOString();
+        // [TRANSF] Propaga atualização do nome desnormalizado nos produtos vinculados
+        produtos.forEach(p => {
+          if (p.categoriaId === id) p.categoriaNome = nome;
+        });
+      }
+      res.status(200).json({
         mensagem: "Categoria atualizada com sucesso!",
         categoria: item
       });
-    } catch (erro) {                                        // [ERRO] Captura de exceção
-      next(erro);                                           // [ERRO] Repasse da falha para tratamento
+    } catch (erro) {
+      next(erro);
     }
   },
 
   substituirCategoria: (req, res, next) => {
-    try {                                                   // [ERRO] Início da proteção contra falhas
-      const id = parseInt(req.params.id);                   // [FLUXO] Entrada de parâmetro de rota
-      const { nome } = req.body;                            // [FLUXO] Entrada de dados do corpo da requisição
-      const index = categorias.findIndex(c => c.id === id); // [FLUXO] Localização do índice na fonte de dados
-      if (index === -1) {                                   // [ERRO] Validação de existência do recurso
-        return res.status(404).json({                       // [ERRO] Retorno de erro HTTP 404 (Não encontrado)
+    try {
+      const id = parseInt(req.params.id);
+      const { nome } = req.body;
+      const index = categorias.findIndex(c => c.id === id);
+      if (index === -1) {                                                               // [ERRO] Validação de existência
+        return res.status(404).json({
           status: "NAO_ENCONTRADO",
           mensagem: "Categoria não encontrada."
         });
       }
-      categorias[index] = {                                 // [TRANSF] Substituição completa do objeto
-        id,                                                 // [TRANSF] Preservação do ID original
-        nome,                                               // [TRANSF] Mapeamento do novo valor
-        registradoEm: categorias[index].registradoEm,       // [TRANSF] Preservação do timestamp original
-        atualizadoEm: new Date()                            // [TRANSF] Enriquecimento de dado (timestamp de edição)
+      categorias[index] = {                                                             // [TRANSF] Substituição completa
+        id,
+        nome,
+        registradoEm: categorias[index].registradoEm,
+        atualizadoEm: new Date().toISOString()
       };
-      res.status(200).json({                                // [FLUXO] Saída/retorno da API
+      produtos.forEach(p => {
+        if (p.categoriaId === id) p.categoriaNome = nome;
+      });
+      res.status(200).json({
         mensagem: "Categoria substituída com sucesso!",
         categoria: categorias[index]
       });
-    } catch (erro) {                                        // [ERRO] Captura de exceção
-      next(erro);                                           // [ERRO] Repasse da falha para tratamento
+    } catch (erro) {
+      next(erro);
     }
   },
 
   deletarCategoria: (req, res, next) => {
-    try {                                                   // [ERRO] Início da proteção contra falhas
-      const id = parseInt(req.params.id);                   // [FLUXO] Entrada de parâmetro de rota
-      const index = categorias.findIndex(c => c.id === id); // [FLUXO] Localização do índice na fonte de dados
-      if (index === -1) {                                   // [ERRO] Validação de existência do recurso
-        return res.status(404).json({                       // [ERRO] Retorno de erro HTTP 404 (Não encontrado)
+    try {
+      const id = parseInt(req.params.id);
+      const index = categorias.findIndex(c => c.id === id);
+      if (index === -1) {                                                               // [ERRO] Validação de existência
+        return res.status(404).json({
           status: "NAO_ENCONTRADO",
           mensagem: "Categoria não encontrada."
         });
       }
-      const [removida] = categorias.splice(index, 1);       // [FLUXO] Remoção do registro na fonte de dados
-      res.status(200).json({                                // [FLUXO] Saída/retorno da API
+
+      // [ERRO] Integridade referencial: bloqueia exclusão se houver produtos vinculados
+      const possuiProdutos = produtos.some(p => p.categoriaId === id);
+      if (possuiProdutos) {
+        return res.status(409).json({
+          status: "CONFLITO_INTEGRIDADE",
+          mensagem: "Não é possível remover esta categoria pois existem produtos vinculados a ela."
+        });
+      }
+
+      const [removida] = categorias.splice(index, 1);                                   // [FLUXO] Remoção na memória
+      res.status(200).json({
         mensagem: "Categoria removida com sucesso!",
         categoria: removida
       });
-    } catch (erro) {                                        // [ERRO] Captura de exceção
-      next(erro);                                           // [ERRO] Repasse da falha para tratamento
+    } catch (erro) {
+      next(erro);
     }
   },
 
   // ==========================================
-  // ENTIDADE 2: PRODUTOS (Relacionada via categoriaId)
+  // ENTIDADE 2: PRODUTOS & MOVIMENTAÇÃO
   // ==========================================
-
   cadastrar: (req, res, next) => {
-    try {                                                   // [ERRO] Início da proteção contra falhas
-      const { produto, categoriaId } = req.body;            // [FLUXO] Entrada de dados da requisição
+    try {
+      const { produto, categoriaId, quantidade = 0, estoqueMinimo = 5, precoUnitario = 0 } = req.body;
 
-      if (produto === "ERRO_SIMULADO_500") {                // [ERRO] Condição de teste para simular falha
-        throw new Error("Falha crítica no processamento interno do servidor!"); // [ERRO] Disparo manual de exceção
+      if (produto === "ERRO_SIMULADO_500") {                                            // [ERRO] Simulação controlada de erro 500
+        throw new Error("Falha crítica no processamento interno do servidor!");
       }
 
-      // [TRANSF] Regra de integridade referencial (verifica se categoria existe)
-      const categoriaExiste = categorias.find(c => c.id === Number(categoriaId)); // [FLUXO] Consulta na fonte de categorias
-      if (!categoriaExiste) {                               // [ERRO] Validação de chave estrangeira
-        return res.status(404).json({                       // [ERRO] Retorno de erro HTTP 404 (Categoria inexistente)
+      const categoriaExiste = categorias.find(c => c.id === Number(categoriaId));       // [FLUXO] Validação de chave estrangeira
+      if (!categoriaExiste) {                                                           // [ERRO] Categoria inexistente
+        return res.status(404).json({
           status: "NAO_ENCONTRADO",
           mensagem: `Categoria com ID ${categoriaId} não encontrada.`
         });
       }
 
-      const novoProduto = {                                 // [TRANSF] Construção e regra de negócio
-        id: obterMenorIdDisponivel(produtos),               // [TRANSF] Cálculo/regra para definição de ID
-        produto,                                            // [TRANSF] Mapeamento do campo
-        categoriaId: categoriaExiste.id,                    // [TRANSF] Vinculação de chave estrangeira
-        categoriaNome: categoriaExiste.nome,                // [TRANSF] Desnormalização/enriquecimento de dado
-        registradoEm: new Date()                            // [TRANSF] Enriquecimento de dado (timestamp)
+      const novoProduto = {                                                             // [TRANSF] Construção do produto
+        id: obterMenorIdDisponivel(produtos),
+        produto,
+        categoriaId: categoriaExiste.id,
+        categoriaNome: categoriaExiste.nome,
+        quantidade,
+        estoqueMinimo,
+        precoUnitario,
+        registradoEm: new Date().toISOString()
       };
 
-      produtos.push(novoProduto);                           // [FLUXO] Escrita na fonte de dados (array)
+      produtos.push(novoProduto);                                                       // [FLUXO] Escrita na memória
 
-      res.status(201).json({                                // [FLUXO] Saída/retorno da API
+      res.status(201).json({
         mensagem: "Produto cadastrado com sucesso e dados validados!",
-        produto: novoProduto
+        produto: formatarProdutoComStatus(novoProduto)
       });
-    } catch (erro) {                                        // [ERRO] Captura de exceção
-      next(erro);                                           // [ERRO] Repasse da falha para tratamento
+    } catch (erro) {
+      next(erro);
     }
   },
 
-  // GET com suporte a Query Parameters (?categoriaId=1 ou ?produto=PAO)
   listar: (req, res, next) => {
-    try {                                                   // [ERRO] Início da proteção contra falhas
-      const { categoriaId, produto } = req.query;           // [FLUXO] Entrada de parâmetros de consulta (query)
-      let resultado = produtos;                             // [FLUXO] Leitura inicial da fonte de dados
+    try {
+      const { categoriaId, produto, criticos } = req.query;                             // [FLUXO] Parâmetros de consulta
+      let resultado = produtos.map(formatarProdutoComStatus);                           // [TRANSF] Enriquecimento de status
 
-      if (categoriaId) {                                    // [TRANSF] Filtro condicional por ID da categoria
+      if (categoriaId) {                                                                // [TRANSF] Filtro por categoria
         resultado = resultado.filter(p => p.categoriaId === Number(categoriaId));
       }
 
-      if (produto) {                                        // [TRANSF] Filtro condicional textual (case-insensitive)
+      if (produto) {                                                                    // [TRANSF] Filtro textual
         resultado = resultado.filter(p =>
           p.produto.toLowerCase().includes(produto.toLowerCase())
         );
       }
 
-      res.status(200).json({                                // [FLUXO] Saída/retorno da API
-        total: resultado.length,                            // [TRANSF] Cálculo da quantidade filtrada
+      if (criticos === 'true') {                                                        // [TRANSF] Filtro de itens abaixo do mínimo
+        resultado = resultado.filter(p => p.statusEstoque !== "ESTOQUE_OK");
+      }
+
+      res.status(200).json({
+        total: resultado.length,
         produtos: resultado
       });
-    } catch (erro) {                                        // [ERRO] Captura de exceção
-      next(erro);                                           // [ERRO] Repasse da falha para tratamento
+    } catch (erro) {
+      next(erro);
     }
   },
 
-  // GET por ID
   buscarPorId: (req, res, next) => {
-    try {                                                   // [ERRO] Início da proteção contra falhas
-      const id = parseInt(req.params.id);                   // [FLUXO] Entrada de parâmetro de rota
-      const item = produtos.find(p => p.id === id);         // [FLUXO] Consulta/busca na fonte de dados
+    try {
+      const id = parseInt(req.params.id);
+      const item = produtos.find(p => p.id === id);
 
-      if (!item) {                                          // [ERRO] Validação de existência do recurso
-        return res.status(404).json({                       // [ERRO] Retorno de erro HTTP 404 (Não encontrado)
+      if (!item) {                                                                      // [ERRO] Produto não encontrado
+        return res.status(404).json({
           status: "NAO_ENCONTRADO",
           mensagem: "Produto não encontrado."
         });
       }
 
-      res.status(200).json(item);                           // [FLUXO] Saída/retorno da API
-    } catch (erro) {                                        // [ERRO] Captura de exceção
-      next(erro);                                           // [ERRO] Repasse da falha para tratamento
+      res.status(200).json(formatarProdutoComStatus(item));                             // [FLUXO] Retorno HTTP 200
+    } catch (erro) {
+      next(erro);
+    }
+  },
+
+  movimentarEstoque: (req, res, next) => {                                              // [TRANSF] Entrada e saída de estoque
+    try {
+      const id = parseInt(req.params.id);
+      const { tipo, quantidade } = req.body;
+      const item = produtos.find(p => p.id === id);
+
+      if (!item) {                                                                      // [ERRO] Produto inexistente
+        return res.status(404).json({
+          status: "NAO_ENCONTRADO",
+          mensagem: "Produto não encontrado."
+        });
+      }
+
+      if (tipo === "SAIDA" && quantidade > item.quantidade) {                           // [ERRO] Bloqueio de saldo negativo
+        return res.status(400).json({
+          status: "SALDO_INSUFICIENTE",
+          mensagem: `Saída de ${quantidade} un. negada. Saldo atual em estoque: ${item.quantidade} un.`
+        });
+      }
+
+      item.quantidade = tipo === "ENTRADA"                                              // [TRANSF] Cálculo do novo saldo
+        ? item.quantidade + quantidade
+        : item.quantidade - quantidade;
+      item.atualizadoEm = new Date().toISOString();
+
+      const produtoFormatado = formatarProdutoComStatus(item);
+
+      res.status(200).json({
+        mensagem: `Movimentação (${tipo}) de ${quantidade} un. registrada com sucesso!`,
+        produto: produtoFormatado
+      });
+    } catch (erro) {
+      next(erro);
     }
   },
 
   atualizar: (req, res, next) => {
-    try {                                                   // [ERRO] Início da proteção contra falhas
-      const id = parseInt(req.params.id);                   // [FLUXO] Entrada de parâmetro de rota
-      const { produto, categoriaId } = req.body;            // [FLUXO] Entrada de dados do corpo da requisição
-      const item = produtos.find(p => p.id === id);         // [FLUXO] Busca do registro na fonte de dados
+    try {
+      const id = parseInt(req.params.id);
+      const { produto, categoriaId, quantidade, estoqueMinimo, precoUnitario } = req.body;
+      const item = produtos.find(p => p.id === id);
 
-      if (!item) {                                          // [ERRO] Validação de existência do recurso
-        return res.status(404).json({                       // [ERRO] Retorno de erro HTTP 404 (Não encontrado)
+      if (!item) {
+        return res.status(404).json({
           status: "NAO_ENCONTRADO",
           mensagem: "Produto não encontrado."
         });
       }
 
-      if (categoriaId !== undefined) {                      // [TRANSF] Verificação de atualização de relacionamento
-        const categoriaExiste = categorias.find(c => c.id === Number(categoriaId)); // [FLUXO] Consulta na fonte de categorias
-        if (!categoriaExiste) {                             // [ERRO] Validação de integridade da nova categoria
-          return res.status(404).json({                     // [ERRO] Retorno de erro HTTP 404 (Categoria inexistente)
+      if (categoriaId !== undefined) {
+        const categoriaExiste = categorias.find(c => c.id === Number(categoriaId));
+        if (!categoriaExiste) {
+          return res.status(404).json({
             status: "NAO_ENCONTRADO",
             mensagem: `Categoria com ID ${categoriaId} não encontrada.`
           });
         }
-        item.categoriaId = categoriaExiste.id;              // [TRANSF] Atualização da chave estrangeira
-        item.categoriaNome = categoriaExiste.nome;          // [TRANSF] Atualização do dado desnormalizado
+        item.categoriaId = categoriaExiste.id;
+        item.categoriaNome = categoriaExiste.nome;
       }
 
-      if (produto !== undefined) item.produto = produto;    // [TRANSF] Atualização parcial do nome do produto
+      if (produto !== undefined) item.produto = produto;
+      if (quantidade !== undefined) item.quantidade = quantidade;
+      if (estoqueMinimo !== undefined) item.estoqueMinimo = estoqueMinimo;
+      if (precoUnitario !== undefined) item.precoUnitario = precoUnitario;
+      item.atualizadoEm = new Date().toISOString();
 
-      res.status(200).json({                                // [FLUXO] Saída/retorno da API
+      res.status(200).json({
         mensagem: "Produto atualizado com sucesso!",
-        produto: item
+        produto: formatarProdutoComStatus(item)
       });
-    } catch (erro) {                                        // [ERRO] Captura de exceção
-      next(erro);                                           // [ERRO] Repasse da falha para tratamento
+    } catch (erro) {
+      next(erro);
     }
   },
 
   substituir: (req, res, next) => {
-    try {                                                   // [ERRO] Início da proteção contra falhas
-      const id = parseInt(req.params.id);                   // [FLUXO] Entrada de parâmetro de rota
-      const { produto, categoriaId } = req.body;            // [FLUXO] Entrada de dados do corpo da requisição
-      const index = produtos.findIndex(p => p.id === id);   // [FLUXO] Localização do índice na fonte de dados
+    try {
+      const id = parseInt(req.params.id);
+      const { produto, categoriaId, quantidade = 0, estoqueMinimo = 5, precoUnitario = 0 } = req.body;
+      const index = produtos.findIndex(p => p.id === id);
 
-      if (index === -1) {                                   // [ERRO] Validação de existência do recurso
-        return res.status(404).json({                       // [ERRO] Retorno de erro HTTP 404 (Não encontrado)
+      if (index === -1) {
+        return res.status(404).json({
           status: "NAO_ENCONTRADO",
           mensagem: "Produto não encontrado."
         });
       }
 
-      const categoriaExiste = categorias.find(c => c.id === Number(categoriaId)); // [FLUXO] Consulta na fonte de categorias
-      if (!categoriaExiste) {                               // [ERRO] Validação de integridade da categoria
-        return res.status(404).json({                       // [ERRO] Retorno de erro HTTP 404 (Categoria inexistente)
+      const categoriaExiste = categorias.find(c => c.id === Number(categoriaId));
+      if (!categoriaExiste) {
+        return res.status(404).json({
           status: "NAO_ENCONTRADO",
           mensagem: `Categoria com ID ${categoriaId} não encontrada.`
         });
       }
 
-      produtos[index] = {                                   // [TRANSF] Substituição completa do objeto
-        id,                                                 // [TRANSF] Preservação do ID original
-        produto,                                            // [TRANSF] Mapeamento do novo nome
-        categoriaId: categoriaExiste.id,                    // [TRANSF] Vinculação da chave estrangeira
-        categoriaNome: categoriaExiste.nome,                // [TRANSF] Enriquecimento com nome da categoria
-        registradoEm: produtos[index].registradoEm,         // [TRANSF] Preservação do timestamp original
-        atualizadoEm: new Date()                            // [TRANSF] Enriquecimento de dado (timestamp de edição)
+      produtos[index] = {
+        id,
+        produto,
+        categoriaId: categoriaExiste.id,
+        categoriaNome: categoriaExiste.nome,
+        quantidade,
+        estoqueMinimo,
+        precoUnitario,
+        registradoEm: produtos[index].registradoEm,
+        atualizadoEm: new Date().toISOString()
       };
 
-      res.status(200).json({                                // [FLUXO] Saída/retorno da API
+      res.status(200).json({
         mensagem: "Produto substituído com sucesso!",
-        produto: produtos[index]
+        produto: formatarProdutoComStatus(produtos[index])
       });
-    } catch (erro) {                                        // [ERRO] Captura de exceção
-      next(erro);                                           // [ERRO] Repasse da falha para tratamento
+    } catch (erro) {
+      next(erro);
     }
   },
 
   deletar: (req, res, next) => {
-    try {                                                   // [ERRO] Início da proteção contra falhas
-      const id = parseInt(req.params.id);                   // [FLUXO] Entrada de parâmetro de rota
-      const index = produtos.findIndex(p => p.id === id);   // [FLUXO] Localização do índice na fonte de dados
+    try {
+      const id = parseInt(req.params.id);
+      const index = produtos.findIndex(p => p.id === id);
 
-      if (index === -1) {                                   // [ERRO] Validação de existência do recurso
-        return res.status(404).json({                       // [ERRO] Retorno de erro HTTP 404 (Não encontrado)
+      if (index === -1) {
+        return res.status(404).json({
           status: "NAO_ENCONTRADO",
           mensagem: "Produto não encontrado."
         });
       }
 
-      const [produtoRemovido] = produtos.splice(index, 1);  // [FLUXO] Remoção do registro na fonte de dados
+      const [produtoRemovido] = produtos.splice(index, 1);
 
-      res.status(200).json({                                // [FLUXO] Saída/retorno da API
+      res.status(200).json({
         mensagem: "Produto removido com sucesso!",
         produto: produtoRemovido
       });
-    } catch (erro) {                                        // [ERRO] Captura de exceção
-      next(erro);                                           // [ERRO] Repasse da falha para tratamento
+    } catch (erro) {
+      next(erro);
     }
   }
 };
 
-module.exports = authcontroller;                            // [FLUXO] Exportação do módulo para uso nas rotas
+module.exports = authcontroller;                                                          // [FLUXO] Exportação do controller

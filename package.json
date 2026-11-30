@@ -1,28 +1,22 @@
 {
-  "name": "projeto-estoque",
-  "version": "1.0.0",
-  "description": "Esse projeto é o último projeto que iremos fazer na matéria PBE1",
-  "main": "project.js",
+  "name": "projeto-estoque-viavel",
+  "version": "2.0.0",
+  "description": "API RESTful de Gestão de Estoque Viável com Pipeline ETL em Bash e Controle de Processos Linux",
+  "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "bash ./testes_automacao.sh",
+    "etl": "bash ./pipeline_etl.sh"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/muriloparcel-cell/Projeto-estoqueviavel.git"
   },
-  "keywords": [],
   "license": "ISC",
-  "bugs": {
-    "url": "https://github.com/muriloparcel-cell/Projeto-estoqueviavel/issues"
-  },
-  "homepage": "https://github.com/muriloparcel-cell/Projeto-estoqueviavel#readme",
   "dependencies": {
     "cors": "^2.8.6",
-    "curl": "^0.1.4",
     "express": "^5.3.0",
-    "express-validator": "^7.3.2",
-    "jq": "^1.7.2"
+    "express-validator": "^7.3.2"
   },
   "type": "commonjs"
 }
