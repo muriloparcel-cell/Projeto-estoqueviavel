@@ -39,7 +39,7 @@ tail -n +2 "$CSV_OUT" | tr -d '"' | awk -F',' '
 }
 END {
   for (cat in contagem) {
-    printf "%-15s | ", cat
+    tmp=$2; n_chars=gsub(/[^\x80-\xBF]/, "", tmp); printf "%-*s | ", 16 + (length($2) - n_chars), $2
     for (i = 0; i < contagem[cat]; i++) printf "█"
     printf " (%d)\n", contagem[cat]
   }

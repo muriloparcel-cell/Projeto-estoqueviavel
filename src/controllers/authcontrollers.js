@@ -1,55 +1,57 @@
 // [FLUXO] Dados iniciais (Seed) para demonstração imediata na bancada
 const categoriasIniciais = [
-  { id: 1, nome: "PADARIA", registradoEm: new Date().toISOString() },
-  { id: 2, nome: "ELETRONICOS", registradoEm: new Date().toISOString() },
-  { id: 3, nome: "BEBIDAS", registradoEm: new Date().toISOString() }
+  { id: 1, nome: "PERIFÉRICOS", registradoEm: new Date().toISOString() },
+  { id: 2, nome: "HARDWARES", registradoEm: new Date().toISOString() },
+  { id: 3, nome: "CONSOLES", registradoEm: new Date().toISOString() },
+  { id: 4, nome: "MOBILIARIO", registradoEm: new Date().toISOString() },
+  { id: 5, nome: "COMPUTADORES", registradoEm: new Date().toISOString() },
+  { id: 6, nome: "AUDIO", registradoEm: new Date().toISOString() },
+  { id: 7, nome: "CONECTIVIDADE", registradoEm: new Date().toISOString() },
+  { id: 8, nome: "ENERGIA", registradoEm: new Date().toISOString() }
+];
+
+const movimentacoesIniciais = [
+  { produtoId: 1, produto: "CONTROLE XBOX SERIES", tipo: "ENTRADA", quantidade: 30, data: new Date().toISOString() },
+  { produtoId: 2, produto: "HEADSET COM MICROFONE", tipo: "ENTRADA", quantidade: 50, data: new Date().toISOString() },
+  { produtoId: 3, produto: "PLACA DE VIDEO NVIDIA RTX5060", tipo: "ENTRADA", quantidade: 5, data: new Date().toISOString() }
 ];
 
 const produtosIniciais = [
   {
     id: 1,
-    produto: "PAO DE FORMA",
+    produto: "CONTROLE XBOX SERIES",
     categoriaId: 1,
-    categoriaNome: "PADARIA",
-    quantidade: 25,
+    categoriaNome: "PERIFÉRICOS",
+    quantidade: 30,
     estoqueMinimo: 10,
-    precoUnitario: 8.50,
+    precoUnitario: 450.00,
     registradoEm: new Date().toISOString()
   },
   {
     id: 2,
-    produto: "CROISSANT",
+    produto: "HEADSET COM MICROFONE",
     categoriaId: 1,
-    categoriaNome: "PADARIA",
-    quantidade: 4,
+    categoriaNome: "PERIFÉRICOS",
+    quantidade: 50,
     estoqueMinimo: 10,
-    precoUnitario: 6.00,
+    precoUnitario: 200.00,
     registradoEm: new Date().toISOString()
   },
   {
     id: 3,
-    produto: "NOTEBOOK PRO",
+    produto: "PLACA DE VIDEO NVIDIA RTX5060",
     categoriaId: 2,
-    categoriaNome: "ELETRONICOS",
-    quantidade: 8,
+    categoriaNome: "HARDWARES",
+    quantidade: 5,
     estoqueMinimo: 3,
-    precoUnitario: 4200.00,
-    registradoEm: new Date().toISOString()
-  },
-  {
-    id: 4,
-    produto: "CAFE EXPRESSO",
-    categoriaId: 3,
-    categoriaNome: "BEBIDAS",
-    quantidade: 2,
-    estoqueMinimo: 15,
-    precoUnitario: 18.90,
+    precoUnitario: 3300.00,
     registradoEm: new Date().toISOString()
   }
 ];
 
 let categorias = structuredClone(categoriasIniciais);                                   // [FLUXO] Armazenamento em memória
-let produtos = structuredClone(produtosIniciais);                                       // [FLUXO] Armazenamento em memória
+let produtos = structuredClone(produtosIniciais);
+let historicoMovimentacoes = structuredClone(movimentacoesIniciais);                                       // [FLUXO] Armazenamento em memória
 
 // [TRANSF] Regra para obter o menor ID disponível no cadastro
 function obterMenorIdDisponivel(lista) {
@@ -108,6 +110,18 @@ const authcontroller = {
     } catch (erro) {                                                                   // [ERRO] Captura de exceção
       next(erro);
     }
+  },
+
+  analyticsMovimentacoes: (req, res, next) => {
+    try {
+      const movimentacaoGeral = produtos.map(p => {
+        const entradas = historicoMovimentacoes.filter(m => m.produtoId === p.id && m.tipo === "ENTRADA").reduce((acc, m) => acc + m.quantidade, 0);
+        const saidas = historicoMovimentacoes.filter(m => m.produtoId === p.id && m.tipo === "SAIDA").reduce((acc, m) => acc + m.quantidade, 0);
+        return { id: p.id, produto: p.produto, entradas, saidas, saldoAtual: p.quantidade };
+      });
+      const rankingVendas = [...movimentacaoGeral].sort((a, b) => b.saidas - a.saidas);
+      res.status(200).json({ movimentacaoGeral, maisVendido: rankingVendas[0] || null, menosVendido: rankingVendas[rankingVendas.length - 1] || null, rankingVendas });
+    } catch (erro) { next(erro); }
   },
 
   // ==========================================
@@ -365,6 +379,7 @@ const authcontroller = {
         : item.quantidade - quantidade;
       item.atualizadoEm = new Date().toISOString();
 
+      historicoMovimentacoes.push({ produtoId: item.id, produto: item.produto, tipo, quantidade, data: item.atualizadoEm });
       const produtoFormatado = formatarProdutoComStatus(item);
 
       res.status(200).json({

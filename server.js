@@ -4,7 +4,9 @@ const authroutes = require('./src/routes/authroutes');                          
 const categoriaRoutes = require('./src/routes/categoriaRoutes');                        // [FLUXO] Importação das rotas de categorias
 const authcontroller = require('./src/controllers/authcontrollers');                    // [FLUXO] Importação do controller principal
 const gerenciadorErros = require('./src/middlewares/gerenciadorErros');                 // [FLUXO] Importação do gerenciador de erros
+const fs = require('fs');                                                               // [FLUXO] Carregamento de sistema de arquivos para logs
 const { verificarContentTypeJson } = require('./src/middlewares/validarContentType');   // [FLUXO] Importação do validador de conteúdo
+
 
 const app = express();                                                                  // [FLUXO] Instância do servidor
 const PORT = 2020;                                                                      // [FLUXO] Configuração da porta de entrada
@@ -12,6 +14,23 @@ const PORT = 2020;                                                              
 app.use(cors());                                                                        // [FLUXO] Habilitação de CORS
 app.use(verificarContentTypeJson);                                                      // [ERRO] Validação crítica do cabeçalho antes do parse
 app.use(express.json());                                                                // [TRANSF] Parsing da entrada (string --> JSON)
+
+app.use((req, res, next) => {                                                           // [FLUXO] Telemetria HTTP para análise de logs
+  res.on('finish', () => {
+    const linhaLog = `${new Date().toISOString()} | ${req.method} ${req.originalUrl} | Status: ${res.statusCode}\n`;
+    fs.appendFileSync('resultado_execucao.log', linhaLog);                              // [FLUXO] Gravação contínua no log
+  });
+  next();
+});
+
+// [FLUXO] Middleware de telemetria: registra método, rota e status HTTP no log de execução
+app.use((req, res, next) => {
+  res.on('finish', () => {
+    const linhaLog = `${new Date().toISOString()} | ${req.method} ${req.originalUrl} | Status: ${res.statusCode}\n`;
+    fs.appendFileSync('resultado_execucao.log', linhaLog);                              // [FLUXO] Persistência de auditoria HTTP
+  });
+  next();
+});
 
 // [TRANSF] Interceptação global da resposta para padronizar o status HTTP no corpo JSON
 app.use((req, res, next) => {
@@ -34,6 +53,7 @@ app.use('/api/v1/categorias', categoriaRoutes);                                 
 // [TRANSF] Rotas Executivas e de Suporte à Demonstração
 app.get('/api/v1/dashboard', authcontroller.dashboard);                                 // [TRANSF] KPIs financeiros e alertas de estoque mínimo
 app.post('/api/v1/admin/reset', authcontroller.resetarDemo);                            // [TRANSF] Restaura dados iniciais em memória
+app.get('/api/v1/analytics/movimentacoes', authcontroller.analyticsMovimentacoes);      // [TRANSF] Análise de entradas, saídas e ranking de vendas
 
 // [ERRO] Exceção para rotas inexistentes
 app.use((req, res) => {
