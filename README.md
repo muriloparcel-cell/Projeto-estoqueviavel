@@ -129,4 +129,4 @@ projeto-estoque/
 
 ## 👨‍💻 Autor
 
-Desenvolvido por **Murilo Parcel** — Projeto Integrador Back-End & Data Analytics (SENAI Campinas).
+Desenvolvido por **Murilo Parcel** e **Kenzo Masahiro** — Projeto Integrador Back-End & Data Analytics (SENAI Jairo Candido).
