@@ -15,6 +15,28 @@ const C = {
 
 const PALETA_ROSCA = [C.ciano, C.verde, C.amarelo, C.magenta, C.azul, C.vermelho, '\x1b[96m', '\x1b[92m'];
 
+// Remove códigos ANSI para medir largura visual exata no terminal
+function larguraVisivel(str) {
+  return str.replace(/\x1b\[[0-9;]*m/g, '').length;
+}
+
+function padVisivel(str, largura) {
+  const diff = largura - larguraVisivel(str);
+  return diff > 0 ? str + ' '.repeat(diff) : str;
+}
+
+// Mescla dois blocos de linhas lado a lado com divisória vertical
+function ladoALado(blocoEsq, blocoDir, larguraEsq = 76) {
+  const maxLinhas = Math.max(blocoEsq.length, blocoDir.length);
+  const saida = [];
+  for (let i = 0; i < maxLinhas; i++) {
+    const esq = padVisivel(blocoEsq[i] || '', larguraEsq);
+    const dir = blocoDir[i] || '';
+    saida.push(`${esq} ${C.dim}│${C.reset} ${dir}`);
+  }
+  return saida;
+}
+
 function buscarJson(path) {
   return new Promise((resolve, reject) => {
     http.get(`http://localhost:2020/api/v1${path}`, (res) => {
@@ -28,22 +50,23 @@ function buscarJson(path) {
   });
 }
 
-function formatarMoeda(valor) {
+function moeda(valor) {
   return 'R$ ' + valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function barraProporcional(valor, maximo, largura = 26, cor = C.ciano) {
+function barra(valor, maximo, largura = 18, cor = C.ciano) {
   const pct = maximo > 0 ? Math.min(1, valor / maximo) : 0;
   const cheios = Math.round(pct * largura);
   return `${cor}${'█'.repeat(cheios)}${C.dim}${'░'.repeat(largura - cheios)}${C.reset}`;
 }
 
-function desenharRosca(titulo, itens, formatador) {
+// Retorna array de linhas da Rosca compacta para caber em meia tela
+function gerarBlocoRosca(titulo, itens, formatador) {
+  const linhas = [`${C.bold}${C.ciano}▶ ${titulo}${C.reset}`, ''];
   const total = itens.reduce((acc, i) => acc + i.valor, 0);
-  console.log(`\n${C.bold}${C.ciano}▶ ${titulo}${C.reset}`);
   if (total === 0) {
-    console.log('  Sem dados suficientes para exibir.\n');
-    return;
+    linhas.push('  Sem dados registrados.');
+    return linhas;
   }
 
   let anguloAtual = 0;
@@ -58,15 +81,15 @@ function desenharRosca(titulo, itens, formatador) {
       return { ...item, pct, inicio, fim, cor: PALETA_ROSCA[idx % PALETA_ROSCA.length] };
     });
 
-  const raioExterno = 7.65;
-  const raioInterno = 3.55;
-  const limiteY = 7;
-  const limiteX = 15;
+  const raioExterno = 6.65;
+  const raioInterno = 3.05;
+  const limiteY = 6;
+  const limiteX = 13;
   let idxLegenda = 0;
   const inicioLegendaY = -Math.floor(fatias.length / 2);
 
   for (let y = -limiteY; y <= limiteY; y++) {
-    let linha = '   ';
+    let linha = ' ';
     for (let x = -limiteX; x <= limiteX; x++) {
       const nx = x / 2;
       const dist = Math.sqrt(nx * nx + y * y);
@@ -82,10 +105,11 @@ function desenharRosca(titulo, itens, formatador) {
 
     if (y >= inicioLegendaY && idxLegenda < fatias.length) {
       const f = fatias[idxLegenda++];
-      linha += `    ${f.cor}■${C.reset} ${f.nome.padEnd(15)} ${C.bold}${f.pct.toFixed(1).padStart(5)}%${C.reset} (${formatador(f.valor)})`;
+      linha += `  ${f.cor}■${C.reset} ${f.nome.padEnd(13)} ${C.bold}${f.pct.toFixed(1).padStart(5)}%${C.reset} (${formatador(f.valor)})`;
     }
-    console.log(linha);
+    linhas.push(linha);
   }
+  return linhas;
 }
 
 function auditarLogs() {
@@ -101,10 +125,7 @@ function auditarLogs() {
       if (l.includes('[ERRO]')) tags.ERRO++;
 
       const matchStatus = l.match(/HTTP\s+(\d{3})/i) || l.match(/\|\s*(\d{3})\s*\|/);
-      if (matchStatus) {
-        const code = matchStatus[1];
-        statusHttp[code] = (statusHttp[code] || 0) + 1;
-      }
+      if (matchStatus) statusHttp[matchStatus[1]] = (statusHttp[matchStatus[1]] || 0) + 1;
 
       const matchRota = l.match(/(GET|POST|PATCH|DELETE|PUT)\s+(\/api\/v1\/[^\s|]+)/);
       if (matchRota) {
@@ -131,23 +152,13 @@ async function renderizarDashboard() {
     const mapaMov = {};
     movGeral.forEach(m => { mapaMov[m.id] = m; });
 
-    let faturamentoTotal = 0;
-    let capitalImobilizado = 0;
-    let totalItensVendidos = 0;
-    let totalItensEstoque = 0;
+    let faturamentoTotal = 0, capitalImobilizado = 0, totalVendidos = 0, totalEstoque = 0;
+    let qtdEsgotado = 0, qtdBaixo = 0, qtdOk = 0;
 
-    let qtdEsgotado = 0;
-    let qtdBaixo = 0;
-    let qtdOk = 0;
+    const fatPorCat = {}, estPorCat = {};
+    categorias.forEach(c => { fatPorCat[c.nome] = 0; estPorCat[c.nome] = 0; });
 
-    const fatPorCat = {};
-    const estPorCat = {};
-    categorias.forEach(c => {
-      fatPorCat[c.nome] = 0;
-      estPorCat[c.nome] = 0;
-    });
-
-    const analiseProdutos = produtos.map(p => {
+    const analise = produtos.map(p => {
       const m = mapaMov[p.id] || { entradas: 0, saidas: 0 };
       const min = p.estoqueMinimo || 5;
       const fat = m.saidas * p.precoUnitario;
@@ -155,8 +166,8 @@ async function renderizarDashboard() {
 
       faturamentoTotal += fat;
       capitalImobilizado += imob;
-      totalItensVendidos += m.saidas;
-      totalItensEstoque += p.quantidade;
+      totalVendidos += m.saidas;
+      totalEstoque += p.quantidade;
 
       fatPorCat[p.categoriaNome] = (fatPorCat[p.categoriaNome] || 0) + fat;
       estPorCat[p.categoriaNome] = (estPorCat[p.categoriaNome] || 0) + p.quantidade;
@@ -166,102 +177,101 @@ async function renderizarDashboard() {
       else if (p.quantidade <= min) { status = 'BAIXO'; qtdBaixo++; }
       else { qtdOk++; }
 
-      return {
-        ...p,
-        entradas: m.entradas,
-        saidas: m.saidas,
-        faturamento: fat,
-        imobilizado: imob,
-        status
-      };
+      return { ...p, saidas: m.saidas, faturamento: fat, imobilizado: imob, status };
     });
 
-    const ticketMedio = totalItensVendidos > 0 ? faturamentoTotal / totalItensVendidos : 0;
+    const ticketMedio = totalVendidos > 0 ? faturamentoTotal / totalVendidos : 0;
+    const LARGURA_TOTAL = 154;
+    const LARGURA_COL = 76;
 
-    // CABEÇALHO EXECUTIVO
     console.clear();
-    console.log(`${C.bold}${C.ciano}================================================================================${C.reset}`);
-    console.log(`${C.bold}          DASHBOARD EXECUTIVO & OBSERVABILIDADE - LOJA GAMER                    ${C.reset}`);
-    console.log(`${C.bold}${C.ciano}================================================================================${C.reset}`);
 
-    // BLOCO 1: KPIs PRINCIPAIS
-    console.log(`\n${C.bold}${C.ciano}▶ 1. INDICADORES-CHAVE DE DESEMPENHO (KPIs)${C.reset}`);
-    console.log(`  • ${C.bold}Categorias Ativas:${C.reset} ${categorias.length}          • ${C.bold}SKUs Cadastrados:${C.reset} ${produtos.length}`);
-    console.log(`  • ${C.bold}Faturamento Bruto:${C.reset} ${C.verde}${formatarMoeda(faturamentoTotal)}${C.reset}   • ${C.bold}Capital em Estoque:${C.reset} ${C.amarelo}${formatarMoeda(capitalImobilizado)}${C.reset}`);
-    console.log(`  • ${C.bold}Unidades Vendidas:${C.reset} ${totalItensVendidos} un.    • ${C.bold}Saldo em Estoque:${C.reset}   ${totalItensEstoque} un.`);
-    console.log(`  • ${C.bold}Ticket Médio/Item:${C.reset} ${formatarMoeda(ticketMedio)}   • ${C.bold}Alertas Reposição:${C.reset}  ${C.vermelho}${qtdEsgotado} Esgotados${C.reset} | ${C.amarelo}${qtdBaixo} Baixos${C.reset}`);
+    // 1. BANNER SUPERIOR + CARDS DE KPI EM LINHA HORIZONTAL
+    console.log(`${C.bold}${C.ciano}${'═'.repeat(LARGURA_TOTAL)}${C.reset}`);
+    console.log(`${C.bold}  ESTOQUE VIÁVEL // PAINEL EXECUTIVO & OBSERVABILIDADE (LOJA GAMER)${' '.repeat(54)}${C.dim}PORTA: 2020 | 8 CATEGORIAS${C.reset}`);
+    console.log(`${C.bold}${C.ciano}${'═'.repeat(LARGURA_TOTAL)}${C.reset}`);
 
-    // BLOCO 2: GRÁFICOS DE ROSCA (FATURAMENTO E ESTOQUE POR CATEGORIA)
-    desenharRosca(
-      '2. PARTICIPAÇÃO NO FATURAMENTO POR CATEGORIA (%)',
-      Object.entries(fatPorCat).map(([nome, valor]) => ({ nome, valor })),
-      formatarMoeda
+    const c1 = ` ${C.bold}FATURAMENTO:${C.reset} ${C.verde}${moeda(faturamentoTotal)}${C.reset}`;
+    const c2 = ` ${C.bold}CAPITAL ESTOQUE:${C.reset} ${C.amarelo}${moeda(capitalImobilizado)}${C.reset}`;
+    const c3 = ` ${C.bold}VENDAS / SALDO:${C.reset} ${totalVendidos}v / ${totalEstoque}un (TM: ${moeda(ticketMedio)})`;
+    const c4 = ` ${C.bold}ALERTAS:${C.reset} ${C.vermelho}${qtdEsgotado} Esgot.${C.reset} | ${C.amarelo}${qtdBaixo} Baixo${C.reset}`;
+
+    console.log(
+      `${padVisivel(c1, 35)} ${C.dim}│${C.reset}` +
+      `${padVisivel(c2, 39)} ${C.dim}│${C.reset}` +
+      `${padVisivel(c3, 45)} ${C.dim}│${C.reset}${c4}`
     );
+    console.log(`${C.dim}${'─'.repeat(LARGURA_TOTAL)}${C.reset}`);
 
-    desenharRosca(
-      '3. DISTRIBUIÇÃO FÍSICA DO ESTOQUE POR CATEGORIA (%)',
+    // 2. LINHA CENTRAL: DUAS ROSCAS LADO A LADO
+    const roscaFat = gerarBlocoRosca(
+      'PARTICIPAÇÃO NO FATURAMENTO (%)',
+      Object.entries(fatPorCat).map(([nome, valor]) => ({ nome, valor })),
+      moeda
+    );
+    const roscaEst = gerarBlocoRosca(
+      'VOLUME FÍSICO EM ESTOQUE (%)',
       Object.entries(estPorCat).map(([nome, valor]) => ({ nome, valor })),
       v => `${v} un.`
     );
 
-    // BLOCO 3: TOP 8 PRODUTOS POR RECEITA (CURVA ABC)
-    console.log(`\n${C.bold}${C.ciano}▶ 4. RANKING DE RECEITA POR PRODUTO (TOP 8 - CURVA ABC)${C.reset}`);
-    const topProdutos = [...analiseProdutos].sort((a, b) => b.faturamento - a.faturamento).slice(0, 8);
-    const maxFat = topProdutos.length > 0 ? topProdutos[0].faturamento : 1;
+    ladoALado(roscaFat, roscaEst, LARGURA_COL).forEach(l => console.log(l));
+    console.log(`${C.dim}${'─'.repeat(LARGURA_TOTAL)}${C.reset}`);
 
-    topProdutos.forEach((p, i) => {
-      const pctTotal = faturamentoTotal > 0 ? (p.faturamento / faturamentoTotal) * 100 : 0;
-      const barra = barraProporcional(p.faturamento, maxFat, 22, i < 3 ? C.verde : C.ciano);
-      console.log(
-        `  ${String(i + 1).padStart(2, '0')}. ${p.produto.padEnd(21)} | ${barra} ${pctTotal.toFixed(1).padStart(5)}% (${formatarMoeda(p.faturamento).padStart(12)} | ${String(p.saidas).padStart(2)}v)`
+    // 3. LINHA INFERIOR ESQUERDA: CURVA ABC + SAÚDE DO ESTOQUE
+    const blocoEsqInf = [`${C.bold}${C.ciano}▶ CURVA ABC - TOP 8 PRODUTOS POR RECEITA${C.reset}`, ''];
+    const topProd = [...analise].sort((a, b) => b.faturamento - a.faturamento).slice(0, 8);
+    const maxFat = topProd.length > 0 ? topProd[0].faturamento : 1;
+
+    topProd.forEach((p, i) => {
+      const pct = faturamentoTotal > 0 ? (p.faturamento / faturamentoTotal) * 100 : 0;
+      const b = barra(p.faturamento, maxFat, 16, i < 3 ? C.verde : C.ciano);
+      blocoEsqInf.push(
+        ` ${String(i + 1).padStart(2, '0')}. ${p.produto.padEnd(20)} ${b} ${pct.toFixed(1).padStart(5)}% (${moeda(p.faturamento)})`
       );
     });
 
-    // BLOCO 4: SAÚDE DO ESTOQUE & ALERTAS DE RUPTURA
-    console.log(`\n${C.bold}${C.ciano}▶ 5. SAÚDE DO ESTOQUE & ALERTAS DE REPOSIÇÃO${C.reset}`);
-    const totalProd = Math.max(1, produtos.length);
-    console.log(`  ${C.vermelho}ESGOTADO (Ruptura)${C.reset} | ${barraProporcional(qtdEsgotado, totalProd, 25, C.vermelho)} ${qtdEsgotado} itens`);
-    console.log(`  ${C.amarelo}ESTOQUE BAIXO     ${C.reset} | ${barraProporcional(qtdBaixo, totalProd, 25, C.amarelo)} ${qtdBaixo} itens`);
-    console.log(`  ${C.verde}ESTOQUE SAUDÁVEL  ${C.reset} | ${barraProporcional(qtdOk, totalProd, 25, C.verde)} ${qtdOk} itens`);
+    blocoEsqInf.push('', `${C.bold}${C.ciano}▶ SAÚDE OPERACIONAL DO ESTOQUE${C.reset}`);
+    const totP = Math.max(1, produtos.length);
+    blocoEsqInf.push(` ${C.vermelho}ESGOTADO${C.reset} | ${barra(qtdEsgotado, totP, 18, C.vermelho)} ${qtdEsgotado}   ${C.amarelo}BAIXO${C.reset} | ${barra(qtdBaixo, totP, 18, C.amarelo)} ${qtdBaixo}   ${C.verde}OK${C.reset} | ${barra(qtdOk, totP, 14, C.verde)} ${qtdOk}`);
 
-    const criticos = analiseProdutos.filter(p => p.status !== 'OK');
-    if (criticos.length > 0) {
-      console.log(`\n  ${C.bold}Itens exigindo compra imediata:${C.reset}`);
+    // 4. LINHA INFERIOR DIREITA: ALERTAS DE COMPRA + TELEMETRIA/LOGS
+    const blocoDirInf = [`${C.bold}${C.ciano}▶ ALERTAS DE REPOSIÇÃO IMEDIATA${C.reset}`, ''];
+    const criticos = analise.filter(p => p.status !== 'OK').slice(0, 5);
+    if (criticos.length === 0) {
+      blocoDirInf.push(' Nenhum item crítico no momento.');
+    } else {
       criticos.forEach(c => {
         const cor = c.status === 'ESGOTADO' ? C.vermelho : C.amarelo;
-        console.log(`   - ${cor}[${c.status.padEnd(8)}]${C.reset} ${c.produto.padEnd(22)} (${c.categoriaNome.padEnd(13)}) -> Saldo atual: ${c.quantidade} un.`);
+        blocoDirInf.push(` ${cor}[${c.status.padEnd(8)}]${C.reset} ${c.produto.padEnd(21)} (${c.categoriaNome.padEnd(13)}) Saldo: ${c.quantidade}un`);
       });
     }
 
-    // BLOCO 5: TELEMETRIA & OBSERVABILIDADE (LOGS)
     const { tags, statusHttp, endpoints } = auditarLogs();
-    console.log(`\n${C.bold}${C.ciano}▶ 6. OBSERVABILIDADE & TELEMETRIA DA API (LOGS)${C.reset}`);
     const maxTag = Math.max(1, tags.FLUXO, tags.TRANSF, tags.ERRO);
-    console.log(`  [FLUXO]  | ${barraProporcional(tags.FLUXO, maxTag, 24, C.ciano)} ${tags.FLUXO} eventos`);
-    console.log(`  [TRANSF] | ${barraProporcional(tags.TRANSF, maxTag, 24, C.verde)} ${tags.TRANSF} eventos`);
-    console.log(`  [ERRO]   | ${barraProporcional(tags.ERRO, maxTag, 24, C.vermelho)} ${tags.ERRO} eventos`);
+    blocoDirInf.push('', `${C.bold}${C.ciano}▶ OBSERVABILIDADE & TELEMETRIA DE LOGS${C.reset}`);
+    blocoDirInf.push(` [FLUXO]  ${barra(tags.FLUXO, maxTag, 16, C.ciano)} ${String(tags.FLUXO).padStart(3)}   [TRANSF] ${barra(tags.TRANSF, maxTag, 16, C.verde)} ${String(tags.TRANSF).padStart(3)}`);
+    blocoDirInf.push(` [ERRO]   ${barra(tags.ERRO, maxTag, 16, C.vermelho)} ${String(tags.ERRO).padStart(3)}`);
 
-    const listaStatus = Object.entries(statusHttp).sort((a, b) => a[0].localeCompare(b[0]));
-    if (listaStatus.length > 0) {
-      const resumoHttp = listaStatus.map(([code, qtd]) => {
-        const cor = code.startsWith('2') ? C.verde : (code.startsWith('4') ? C.amarelo : C.vermelho);
-        return `${cor}HTTP ${code}${C.reset}: ${qtd}`;
-      }).join('  |  ');
-      console.log(`\n  ${C.bold}Distribuição HTTP:${C.reset} ${resumoHttp}`);
-    }
+    const resumoHttp = Object.entries(statusHttp)
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([code, qtd]) => `${code.startsWith('2') ? C.verde : C.amarelo}${code}${C.reset}:${qtd}`)
+      .join(' | ');
+    if (resumoHttp) blocoDirInf.push(` ${C.bold}HTTP:${C.reset} ${resumoHttp}`);
 
-    const topRotas = Object.entries(endpoints).sort((a, b) => b[1] - a[1]).slice(0, 4);
-    if (topRotas.length > 0) {
-      console.log(`  ${C.bold}Endpoints mais requisitados:${C.reset}`);
-      topRotas.forEach(([rota, qtd]) => {
-        console.log(`   • ${rota.padEnd(36)} (${qtd} reqs)`);
-      });
-    }
+    const topRota = Object.entries(endpoints).sort((a, b) => b[1] - a[1])[0];
+    if (topRota) blocoDirInf.push(` ${C.bold}Hotspot:${C.reset} ${topRota[0]} (${topRota[1]} reqs)`);
 
-    console.log(`\n${C.bold}${C.ciano}================================================================================${C.reset}\n`);
+    ladoALado(blocoEsqInf, blocoDirInf, LARGURA_COL).forEach(l => console.log(l));
+    console.log(`${C.bold}${C.ciano}${'═'.repeat(LARGURA_TOTAL)}${C.reset}`);
   } catch (err) {
-    console.error(`${C.vermelho}[ERRO] Não foi possível conectar à API na porta 2020:${C.reset}`, err.message);
+    console.error(`${C.vermelho}[ERRO] Falha ao conectar na API (porta 2020):${C.reset}`, err.message);
   }
 }
 
-renderizarDashboard();
+if (process.argv.includes("--watch")) {
+  renderizarDashboard();
+  setInterval(renderizarDashboard, 2000);
+} else {
+  renderizarDashboard();
+}

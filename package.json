@@ -6,7 +6,9 @@
   "scripts": {
     "start": "node server.js",
     "test": "bash ./testes_automacao.sh",
-    "etl": "bash ./pipeline_etl.sh"
+    "etl": "bash ./pipeline_etl.sh",
+    "menu": "bash ./menu-api.sh",
+    "apr": "bash ./apresentacao_completa.sh"
   },
   "repository": {
     "type": "git",
@@ -16,7 +18,8 @@
   "dependencies": {
     "cors": "^2.8.6",
     "express": "^5.3.0",
-    "express-validator": "^7.3.2"
+    "express-validator": "^7.3.2",
+    "jq": "^1.7.2"
   },
   "type": "commonjs"
 }
